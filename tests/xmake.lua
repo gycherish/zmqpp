@@ -1,0 +1,7 @@
+target("zmqpp-test")
+    set_kind("binary")
+    set_default(false)
+    add_files("*.cpp")
+    add_deps("zmqpp")
+    add_packages("catch2")
+    add_tests("default")
