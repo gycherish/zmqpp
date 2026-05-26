@@ -6,7 +6,7 @@ set_encodings("utf-8")
 set_warnings("all", "error")
 
 option("with-iouring")
-    set_default(true)
+    set_default(false)
     set_showmenu(true)
     set_description("Enable io_uring support when doing async file io on linux, if false, use libaio")
 option_end()
