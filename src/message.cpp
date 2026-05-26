@@ -1,6 +1,7 @@
 #include "zmqpp/message.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string_view>
 #include <zmq.h>
@@ -28,9 +29,9 @@ message& message::operator=(message&& other) noexcept {
     return *this;
 }
 
-std::span<const std::byte> message::data() const noexcept {
+std::span<const std::uint8_t> message::data() const noexcept {
     auto* mutable_self = const_cast<::zmq_msg_t*>(&m_msg);
-    const auto* bytes = static_cast<const std::byte*>(::zmq_msg_data(mutable_self));
+    const auto* bytes = static_cast<const std::uint8_t*>(::zmq_msg_data(mutable_self));
     return {bytes, ::zmq_msg_size(mutable_self)};
 }
 

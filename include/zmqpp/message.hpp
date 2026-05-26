@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -35,7 +36,7 @@ public:
     message& operator=(message&& other) noexcept;
 
     /// @brief Read-only view of the payload owned by libzmq.
-    std::span<const std::byte> data() const noexcept;
+    std::span<const std::uint8_t> data() const noexcept;
 
     /// @brief Payload reinterpreted as a string view (no validation).
     std::string_view as_string() const noexcept;
