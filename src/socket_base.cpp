@@ -124,10 +124,21 @@ exec::task<void> socket_base::wait_event(short desired_events) {
         if (events & desired_events) {
             co_return;
         }
-        co_await m_fd.async_wait(
-            asio::posix::descriptor_base::wait_read,
-            exec::asio::use_sender
-        );
+        try {
+            co_await m_fd.async_wait(
+                asio::posix::descriptor_base::wait_read,
+                exec::asio::use_sender
+            );
+        }
+        catch (const std::system_error&) {
+            // ZMQ_FD is libzmq's internal edge-triggered notifier, not a
+            // real I/O socket. Underlying transport changes (peer
+            // disconnect, reconnect, EPOLLERR / EPOLLHUP) can surface as
+            // EIO etc. here without the zmq socket itself being broken.
+            // Drop the error, re-check ZMQ_EVENTS, and keep waiting. If
+            // the socket is genuinely dead the next zmq_send /
+            // zmq_msg_recv will raise it.
+        }
     }
 }
 
