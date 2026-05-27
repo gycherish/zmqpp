@@ -1,0 +1,5 @@
+target("push-pull-example")
+    set_kind("binary")
+    add_files("push_pull.cpp")
+    add_deps("zmqpp")
+    add_packages("argparse")
