@@ -26,6 +26,18 @@ socket_base::socket_base(context& ctx, int zmq_socket_type, executor_type exec)
     if (!m_socket) {
         throw_last_error("zmq_socket");
     }
+    // Default ZMQ_LINGER to 0 so destruction never blocks on undelivered
+    // messages. libzmq's default is -1 (wait forever for pending messages
+    // to flush to a peer), which makes RAII teardown hang whenever the
+    // peer is offline. Callers that need lingering can opt back in via
+    // set_linger().
+    const int linger = 0;
+    if (::zmq_setsockopt(m_socket, ZMQ_LINGER, &linger, sizeof(linger)) != 0) {
+        const int err = ::zmq_errno();
+        ::zmq_close(m_socket);
+        m_socket = nullptr;
+        throw std::system_error(err, zmq_category(), "zmq_setsockopt(ZMQ_LINGER)");
+    }
     int fd = -1;
     std::size_t fd_size = sizeof(fd);
     if (::zmq_getsockopt(m_socket, ZMQ_FD, &fd, &fd_size) != 0) {
