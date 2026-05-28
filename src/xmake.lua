@@ -1,3 +1,8 @@
+target("zmqppconf")
+    set_kind("phony")
+    set_configdir("$(projectdir)/include/zmqpp")
+    add_configfiles("config.hpp.in")
+
 target("zmqpp")
     set_kind("static")
     add_files("*.cpp")
