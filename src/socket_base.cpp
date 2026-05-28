@@ -107,6 +107,10 @@ void socket_base::set_recv_hwm(int value) {
     raw_set_option(ZMQ_RCVHWM, &value, sizeof(value));
 }
 
+void socket_base::set_routing_id(std::string_view id) {
+    raw_set_option(ZMQ_ROUTING_ID, id.data(), id.size());
+}
+
 void socket_base::raw_set_option(int option, const void* data, std::size_t size) {
     if (::zmq_setsockopt(m_socket, option, data, size) != 0) {
         throw_last_error("zmq_setsockopt");

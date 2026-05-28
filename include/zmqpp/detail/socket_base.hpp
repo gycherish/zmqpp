@@ -49,6 +49,13 @@ public:
     /// @brief Maximum number of inbound messages queued per peer.
     void set_recv_hwm(int messages);
 
+    /// @brief Stable routing id (ZMQ_ROUTING_ID, formerly ZMQ_IDENTITY) that a
+    ///        ROUTER peer uses to address this socket. Must be called before
+    ///        bind/connect. The id must be 1-255 bytes and must not begin with
+    ///        a zero byte (reserved by libzmq). Meaningful for REQ/REP/DEALER/
+    ///        ROUTER sockets.
+    void set_routing_id(std::string_view id);
+
     void* native_handle() const noexcept;
     executor_type get_executor() const noexcept;
 
