@@ -10,7 +10,7 @@
 
 namespace zmqpp {
 
-/// @brief XPUB socket — PUB that also receives subscription events.
+/// XPUB socket — PUB that also receives subscription events.
 ///
 /// Sends behave exactly like PUB. async_recv exposes subscription
 /// frames coming from peers: the first byte is 0x01 for subscribe and

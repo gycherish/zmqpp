@@ -8,7 +8,7 @@
 
 namespace zmqpp {
 
-/// @brief SUB side of a PUB/SUB topic-filtered broadcast.
+/// SUB side of a PUB/SUB topic-filtered broadcast.
 ///
 /// Receives messages from connected PUB peers whose first frame matches
 /// a subscribed prefix. A freshly constructed SUB is subscribed to
@@ -19,12 +19,12 @@ public:
     sub_socket(context& ctx, executor_type exec)
         : socket_base{ctx, ZMQ_SUB, exec} {}
 
-    /// @brief Add a prefix filter. An empty prefix matches every message.
+    /// Add a prefix filter. An empty prefix matches every message.
     void subscribe(std::string_view prefix) {
         raw_set_option(ZMQ_SUBSCRIBE, prefix.data(), prefix.size());
     }
 
-    /// @brief Remove a previously added prefix filter.
+    /// Remove a previously added prefix filter.
     void unsubscribe(std::string_view prefix) {
         raw_set_option(ZMQ_UNSUBSCRIBE, prefix.data(), prefix.size());
     }

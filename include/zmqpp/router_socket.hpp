@@ -10,7 +10,7 @@
 
 namespace zmqpp {
 
-/// @brief ROUTER socket — asynchronous REP peer with explicit identities.
+/// ROUTER socket — asynchronous REP peer with explicit identities.
 ///
 /// Every received message arrives as a multipart whose first frame is
 /// the sender peer's identity assigned by libzmq. Every sent message
@@ -22,12 +22,12 @@ public:
     router_socket(context& ctx, executor_type exec)
         : socket_base{ctx, ZMQ_ROUTER, exec} {}
 
-    /// @brief Receive a message. The first frame is the sender's identity.
+    /// Receive a message. The first frame is the sender's identity.
     exec::task<multipart> async_recv() {
         return recv_multipart();
     }
 
-    /// @brief Send a message. The first frame must be the target's identity.
+    /// Send a message. The first frame must be the target's identity.
     exec::task<void> async_send(std::span<const std::span<const std::uint8_t>> frames) {
         return send_multipart(frames);
     }

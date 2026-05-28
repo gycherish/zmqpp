@@ -4,11 +4,14 @@
 
 namespace zmqpp {
 
-/// @brief Error category for libzmq errors. Uses zmq_strerror for messages.
+/// Error category for libzmq errors.
+///
+/// Uses zmq_strerror for the human-readable messages.
 const std::error_category& zmq_category() noexcept;
 
-/// @brief Throw std::system_error built from current zmq_errno().
-/// @param what Optional context string included in the exception message.
+/// Throw std::system_error built from the current zmq_errno().
+///
+/// what is an optional context string included in the exception message.
 void throw_last_error(const char* what = nullptr);
 
 } // namespace zmqpp

@@ -10,7 +10,7 @@
 
 namespace zmqpp {
 
-/// @brief REQ side of a REQ/REP synchronous call.
+/// REQ side of a REQ/REP synchronous call.
 ///
 /// Each async_call sends the request and waits for a single reply,
 /// enforcing libzmq's strict send-then-recv state machine internally.

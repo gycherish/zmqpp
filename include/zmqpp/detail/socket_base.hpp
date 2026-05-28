@@ -14,7 +14,7 @@
 namespace zmqpp {
 namespace detail {
 
-/// @brief Common base for all zmq pattern sockets.
+/// Common base for all zmq pattern sockets.
 ///
 /// Owns the underlying zmq_socket_t and a non-owning view of its ZMQ_FD
 /// wrapped in an asio descriptor for readiness polling. Derived classes
@@ -43,17 +43,17 @@ public:
 
     void set_linger(std::chrono::milliseconds value);
 
-    /// @brief Maximum number of outbound messages queued per peer.
+    /// Maximum number of outbound messages queued per peer.
     void set_send_hwm(int messages);
 
-    /// @brief Maximum number of inbound messages queued per peer.
+    /// Maximum number of inbound messages queued per peer.
     void set_recv_hwm(int messages);
 
-    /// @brief Stable routing id (ZMQ_ROUTING_ID, formerly ZMQ_IDENTITY) that a
-    ///        ROUTER peer uses to address this socket. Must be called before
-    ///        bind/connect. The id must be 1-255 bytes and must not begin with
-    ///        a zero byte (reserved by libzmq). Meaningful for REQ/REP/DEALER/
-    ///        ROUTER sockets.
+    /// Stable routing id a ROUTER peer uses to address this socket.
+    ///
+    /// Maps to ZMQ_ROUTING_ID (formerly ZMQ_IDENTITY). Must be called before
+    /// bind/connect. The id must be 1-255 bytes and must not begin with a zero
+    /// byte (reserved by libzmq). Meaningful for REQ/REP/DEALER/ROUTER sockets.
     void set_routing_id(std::string_view id);
 
     void* native_handle() const noexcept;
@@ -62,14 +62,14 @@ public:
 protected:
     socket_base(context& ctx, int zmq_socket_type, executor_type exec);
 
-    /// @brief @p more sets ZMQ_SNDMORE so the frame is part of a multipart message.
+    /// more sets ZMQ_SNDMORE to mark the frame as part of a multipart message.
     exec::task<void> send_one(std::span<const std::uint8_t> payload, bool more);
 
     exec::task<message> recv_one();
 
     exec::task<void> send_multipart(std::span<const std::span<const std::uint8_t>> frames);
 
-    /// @brief Receive frames until ZMQ_RCVMORE is 0.
+    /// Receive frames until ZMQ_RCVMORE is 0.
     exec::task<multipart> recv_multipart();
 
     void raw_set_option(int option, const void* data, std::size_t size);

@@ -10,7 +10,7 @@
 
 namespace zmqpp {
 
-/// @brief DEALER socket — asynchronous REQ peer without lockstep.
+/// DEALER socket — asynchronous REQ peer without lockstep.
 ///
 /// Outbound messages are distributed round-robin to all connected peers
 /// (typically ROUTER or REP). Inbound messages are fair-queued from all

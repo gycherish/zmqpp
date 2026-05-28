@@ -9,7 +9,7 @@
 
 namespace zmqpp {
 
-/// @brief PUB side of a PUB/SUB topic-filtered broadcast.
+/// PUB side of a PUB/SUB topic-filtered broadcast.
 ///
 /// Publishes outgoing messages to every connected SUB peer whose
 /// subscription prefix matches the first frame. Subscribers that fall

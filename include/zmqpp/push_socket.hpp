@@ -9,7 +9,7 @@
 
 namespace zmqpp {
 
-/// @brief PUSH side of a PUSH/PULL pipeline.
+/// PUSH side of a PUSH/PULL pipeline.
 ///
 /// Distributes outgoing messages round-robin to all connected PULL peers.
 /// Has no recv capability.

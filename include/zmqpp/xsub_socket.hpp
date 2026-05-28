@@ -11,7 +11,7 @@
 
 namespace zmqpp {
 
-/// @brief XSUB socket — SUB peer that drives subscriptions over the wire.
+/// XSUB socket — SUB peer that drives subscriptions over the wire.
 ///
 /// Unlike SUB, libzmq's XSUB does not accept ZMQ_SUBSCRIBE /
 /// ZMQ_UNSUBSCRIBE setsockopt. Its public contract is that callers must

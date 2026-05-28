@@ -10,7 +10,7 @@
 
 namespace zmqpp {
 
-/// @brief REP side of a REQ/REP synchronous call.
+/// REP side of a REQ/REP synchronous call.
 ///
 /// Each transaction is async_get to receive an incoming request, then
 /// async_reply (or async_reply_multipart) to send the response. libzmq

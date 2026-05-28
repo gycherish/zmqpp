@@ -7,7 +7,7 @@
 
 namespace zmqpp {
 
-/// @brief PULL side of a PUSH/PULL pipeline.
+/// PULL side of a PUSH/PULL pipeline.
 ///
 /// Receives messages distributed by upstream PUSH peers. Fair-queues
 /// between multiple connected pushers. Has no send capability.
