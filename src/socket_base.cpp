@@ -1,5 +1,8 @@
 #include "zmqpp/detail/socket_base.hpp"
 
+#if defined(_WIN32)
+#include <winsock2.h>
+#endif
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
@@ -10,7 +13,12 @@
 #include <system_error>
 #include <utility>
 #include <asio/error_code.hpp>
+#if defined(_WIN32)
+#include <asio/ip/tcp.hpp>
+#include <asio/socket_base.hpp>
+#else
 #include <asio/posix/descriptor_base.hpp>
+#endif
 #include <exec/asio/use_sender.hpp>
 #include <exec/task.hpp>
 #include <zmq.h>
@@ -38,7 +46,13 @@ socket_base::socket_base(context& ctx, int zmq_socket_type, executor_type exec)
         m_socket = nullptr;
         throw std::system_error(err, zmq_category(), "zmq_setsockopt(ZMQ_LINGER)");
     }
+    // ZMQ_FD is an int on POSIX but a SOCKET (pointer-width) on Windows; the
+    // buffer type must match or zmq_getsockopt rejects the size.
+#if defined(_WIN32)
+    ::SOCKET fd = INVALID_SOCKET;
+#else
     int fd = -1;
+#endif
     std::size_t fd_size = sizeof(fd);
     if (::zmq_getsockopt(m_socket, ZMQ_FD, &fd, &fd_size) != 0) {
         const int err = ::zmq_errno();
@@ -47,7 +61,13 @@ socket_base::socket_base(context& ctx, int zmq_socket_type, executor_type exec)
         throw std::system_error(err, zmq_category(), "zmq_getsockopt(ZMQ_FD)");
     }
     asio::error_code ec;
+#if defined(_WIN32)
+    // libzmq's Windows signaler is an AF_INET TCP socket; assign with the
+    // matching protocol so asio can poll it via async_wait.
+    m_fd.assign(asio::ip::tcp::v4(), fd, ec);
+#else
     m_fd.assign(fd, ec);
+#endif
     if (ec) {
         ::zmq_close(m_socket);
         m_socket = nullptr;
@@ -59,7 +79,8 @@ socket_base::~socket_base() {
     // ZMQ_FD is owned by libzmq, not us; release before stream_descriptor
     // destruction so it does not close() the descriptor underneath libzmq.
     if (m_fd.is_open()) {
-        m_fd.release();
+        asio::error_code ec;
+        m_fd.release(ec);
     }
     if (m_socket) {
         ::zmq_close(m_socket);
@@ -142,7 +163,11 @@ exec::task<void> socket_base::wait_event(short desired_events) {
         }
         try {
             co_await m_fd.async_wait(
+#if defined(_WIN32)
+                asio::socket_base::wait_read,
+#else
                 asio::posix::descriptor_base::wait_read,
+#endif
                 exec::asio::use_sender
             );
         }

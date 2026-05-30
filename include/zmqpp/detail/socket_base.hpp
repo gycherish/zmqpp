@@ -6,7 +6,11 @@
 #include <span>
 #include <string_view>
 #include <asio/any_io_executor.hpp>
+#if defined(_WIN32)
+#include <asio/ip/tcp.hpp>
+#else
 #include <asio/posix/stream_descriptor.hpp>
+#endif
 #include <exec/task.hpp>
 #include "zmqpp/context.hpp"
 #include "zmqpp/message.hpp"
@@ -75,11 +79,20 @@ protected:
     void raw_set_option(int option, const void* data, std::size_t size);
 
 private:
+    // ZMQ_FD is a plain file descriptor on POSIX but a SOCKET on Windows, so
+    // each platform needs a different asio wrapper for readiness polling. The
+    // descriptor is non-owning: libzmq owns the fd and we only async_wait on it.
+#if defined(_WIN32)
+    using poll_descriptor = asio::ip::tcp::socket;
+#else
+    using poll_descriptor = asio::posix::stream_descriptor;
+#endif
+
     int get_events() const;
     exec::task<void> wait_event(short desired_events);
 
     void* m_socket{};
-    asio::posix::stream_descriptor m_fd;
+    poll_descriptor m_fd;
     executor_type m_executor;
 };
 
