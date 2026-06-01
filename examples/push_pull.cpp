@@ -8,27 +8,24 @@
 
 #include <csignal>
 #include <cstdint>
+#include <exception>
 #include <iostream>
-#include <istream>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <unistd.h>
 #include <argparse/argparse.hpp>
 #include <asio/any_io_executor.hpp>
 #include <asio/error.hpp>
 #include <asio/executor_work_guard.hpp>
 #include <asio/io_context.hpp>
 #include <asio/post.hpp>
-#include <asio/posix/stream_descriptor.hpp>
-#include <asio/read_until.hpp>
 #include <asio/signal_set.hpp>
-#include <asio/streambuf.hpp>
-#include <exec/asio/use_sender.hpp>
 #include <exec/async_scope.hpp>
 #include <exec/task.hpp>
 #include <stdexec/execution.hpp>
+#include "line_reader.hpp"
 #include "zmqpp/context.hpp"
 #include "zmqpp/message.hpp"
 #include "zmqpp/pull_socket.hpp"
@@ -40,34 +37,42 @@ std::span<const std::uint8_t> bytes_of(std::string_view sv) noexcept {
     return std::span<const std::uint8_t>{reinterpret_cast<const std::uint8_t*>(sv.data()), sv.size()};
 }
 
-exec::task<void> run_push(asio::any_io_executor exec, zmqpp::context& zctx, std::string endpoint) {
-    zmqpp::push_socket pusher{zctx, exec};
-    pusher.connect(endpoint);
-    std::cout << "PUSH connected to " << endpoint << " (Ctrl-D to quit)" << std::endl;
+exec::task<void> run_push(asio::io_context& io, zmqpp::context& zctx, std::string endpoint) {
+    try {
+        zmqpp::push_socket pusher{zctx, io.get_executor()};
+        pusher.connect(endpoint);
+        std::cout << "PUSH connected to " << endpoint << " (Ctrl-D to quit)" << std::endl;
 
-    // dup so the descriptor's destructor closes our copy, not the real STDIN.
-    asio::posix::stream_descriptor stdin_fd{exec, ::dup(STDIN_FILENO)};
-    asio::streambuf buf;
-    while (true) {
-        std::cout << "PUSH -> " << std::flush;
-        co_await asio::async_read_until(stdin_fd, buf, '\n', exec::asio::use_sender);
-        std::istream is{&buf};
-        std::string line;
-        std::getline(is, line);
-        if (line.empty()) {
-            continue;
+        line_reader input{io};
+        while (true) {
+            std::cout << "PUSH -> " << std::flush;
+            std::optional<std::string> line = co_await input.read_line();
+            if (!line) {
+                break;
+            }
+            if (line->empty()) {
+                continue;
+            }
+            co_await pusher.async_send(bytes_of(*line));
         }
-        co_await pusher.async_send(bytes_of(line));
+    }
+    catch (const std::exception& e) {
+        std::cerr << "error: " << e.what() << std::endl;
     }
 }
 
 exec::task<void> run_pull(asio::any_io_executor exec, zmqpp::context& zctx, std::string endpoint) {
-    zmqpp::pull_socket puller{zctx, exec};
-    puller.bind(endpoint);
-    std::cout << "PULL bound to " << endpoint << " (Ctrl-C to quit)" << std::endl;
-    while (true) {
-        zmqpp::message msg = co_await puller.async_recv();
-        std::cout << "PULL <- " << msg.as_string() << std::endl;
+    try {
+        zmqpp::pull_socket puller{zctx, exec};
+        puller.bind(endpoint);
+        std::cout << "PULL bound to " << endpoint << " (Ctrl-C to quit)" << std::endl;
+        while (true) {
+            zmqpp::message msg = co_await puller.async_recv();
+            std::cout << "PULL <- " << msg.as_string() << std::endl;
+        }
+    }
+    catch (const std::exception& e) {
+        std::cerr << "error: " << e.what() << std::endl;
     }
 }
 
@@ -103,7 +108,6 @@ int main(int argc, char** argv) {
 
     auto stop = [&]() {
         signals.cancel();
-        zctx.shutdown();
         scope.request_stop();
     };
 
@@ -118,10 +122,8 @@ int main(int argc, char** argv) {
     if (app.is_subcommand_used(push_cmd)) {
         const auto endpoint = push_cmd.get<std::string>("endpoint");
         asio::post(io, [&, endpoint] {
-            scope.spawn(run_push(exec, zctx, endpoint)
-                | stdexec::upon_error([&](auto&&) noexcept {
-                    stop();
-                })
+            scope.spawn(run_push(io, zctx, endpoint)
+                | stdexec::then([&]() noexcept { stop(); })
             );
         });
     }
@@ -129,9 +131,7 @@ int main(int argc, char** argv) {
         const auto endpoint = pull_cmd.get<std::string>("endpoint");
         asio::post(io, [&, endpoint] {
             scope.spawn(run_pull(exec, zctx, endpoint)
-                | stdexec::upon_error([&](auto&&) noexcept {
-                    stop();
-                })
+                | stdexec::then([&]() noexcept { stop(); })
             );
         });
     }
@@ -142,5 +142,6 @@ int main(int argc, char** argv) {
 
     io.run();
     stdexec::sync_wait(scope.on_empty());
+    zctx.shutdown();
     return 0;
 }

@@ -17,27 +17,24 @@
 #include <cstddef>
 #include <cstdint>
 #include <csignal>
+#include <exception>
 #include <iostream>
-#include <istream>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <vector>
-#include <unistd.h>
 #include <argparse/argparse.hpp>
 #include <asio/any_io_executor.hpp>
 #include <asio/error.hpp>
 #include <asio/io_context.hpp>
 #include <asio/post.hpp>
-#include <asio/posix/stream_descriptor.hpp>
-#include <asio/read_until.hpp>
 #include <asio/signal_set.hpp>
-#include <asio/streambuf.hpp>
-#include <exec/asio/use_sender.hpp>
 #include <exec/async_scope.hpp>
 #include <exec/task.hpp>
 #include <stdexec/execution.hpp>
+#include "line_reader.hpp"
 #include "zmqpp/context.hpp"
 #include "zmqpp/dealer_socket.hpp"
 #include "zmqpp/message.hpp"
@@ -64,37 +61,42 @@ std::vector<std::span<const std::uint8_t>> frame_views(const zmqpp::multipart& m
 exec::task<void> run_broker(
     asio::any_io_executor exec, zmqpp::context& zctx,
     std::string frontend_ep, std::string backend_ep) {
-    zmqpp::router_socket frontend{zctx, exec};
-    zmqpp::router_socket backend{zctx, exec};
-    frontend.bind(frontend_ep);
-    backend.bind(backend_ep);
-    std::cout << "broker frontend " << frontend_ep
-              << " backend " << backend_ep << " (Ctrl-C to quit)" << std::endl;
+    try {
+        zmqpp::router_socket frontend{zctx, exec};
+        zmqpp::router_socket backend{zctx, exec};
+        frontend.bind(frontend_ep);
+        backend.bind(backend_ep);
+        std::cout << "broker frontend " << frontend_ep
+                  << " backend " << backend_ep << " (Ctrl-C to quit)" << std::endl;
 
-    auto req_to_rep = [&]() -> exec::task<void> {
-        while (true) {
-            // [req_id, empty, target_rep, request...]
-            zmqpp::multipart m = co_await frontend.async_recv();
-            // forward as [target_rep, req_id, empty, request...]
-            std::vector<std::span<const std::uint8_t>> fwd;
-            fwd.push_back(m[2].data());   // target → routing frame
-            fwd.push_back(m[0].data());   // req_id → reply envelope
-            fwd.push_back(m[1].data());   // empty delimiter
-            for (std::size_t i = 3; i < m.size(); ++i) {
-                fwd.push_back(m[i].data());
+        auto req_to_rep = [&]() -> exec::task<void> {
+            while (true) {
+                // [req_id, empty, target_rep, request...]
+                zmqpp::multipart m = co_await frontend.async_recv();
+                // forward as [target_rep, req_id, empty, request...]
+                std::vector<std::span<const std::uint8_t>> fwd;
+                fwd.push_back(m[2].data());   // target → routing frame
+                fwd.push_back(m[0].data());   // req_id → reply envelope
+                fwd.push_back(m[1].data());   // empty delimiter
+                for (std::size_t i = 3; i < m.size(); ++i) {
+                    fwd.push_back(m[i].data());
+                }
+                co_await backend.async_send(fwd);
             }
-            co_await backend.async_send(fwd);
-        }
-    };
-    auto rep_to_req = [&]() -> exec::task<void> {
-        while (true) {
-            // [rep_id, req_id, empty, reply...] → [req_id, empty, reply...]
-            zmqpp::multipart m = co_await backend.async_recv();
-            auto fwd = frame_views(m, 1);
-            co_await frontend.async_send(fwd);
-        }
-    };
-    co_await stdexec::when_all(req_to_rep(), rep_to_req());
+        };
+        auto rep_to_req = [&]() -> exec::task<void> {
+            while (true) {
+                // [rep_id, req_id, empty, reply...] → [req_id, empty, reply...]
+                zmqpp::multipart m = co_await backend.async_recv();
+                auto fwd = frame_views(m, 1);
+                co_await frontend.async_send(fwd);
+            }
+        };
+        co_await stdexec::when_all(req_to_rep(), rep_to_req());
+    }
+    catch (const std::exception& e) {
+        std::cerr << "error: " << e.what() << std::endl;
+    }
 }
 
 // A DEALER acting as the reply side. set_routing_id gives the backend ROUTER
@@ -108,52 +110,61 @@ exec::task<void> run_broker(
 exec::task<void> run_rep(
     asio::any_io_executor exec, zmqpp::context& zctx,
     std::string broker_ep, std::string id) {
-    zmqpp::dealer_socket rep{zctx, exec};
-    rep.set_routing_id(id);
-    rep.connect(broker_ep);
-    std::cout << "REP id=\"" << id << "\" connected to " << broker_ep
-              << " (Ctrl-C to quit)" << std::endl;
-    while (true) {
-        // [req_id, empty, request...]
-        zmqpp::multipart m = co_await rep.async_recv_multipart();
-        std::cout << "REP[" << id << "] <- " << m[2].as_string() << std::endl;
-        const std::string reply = "echo from " + id + ": " + std::string{m[2].as_string()};
-        const auto frames = std::array{m[0].data(), m[1].data(), bytes_of(reply)};
-        co_await rep.async_send_multipart(frames);   // [req_id, empty, reply]
+    try {
+        zmqpp::dealer_socket rep{zctx, exec};
+        rep.set_routing_id(id);
+        rep.connect(broker_ep);
+        std::cout << "REP id=\"" << id << "\" connected to " << broker_ep
+                  << " (Ctrl-C to quit)" << std::endl;
+        while (true) {
+            // [req_id, empty, request...]
+            zmqpp::multipart m = co_await rep.async_recv_multipart();
+            std::cout << "REP[" << id << "] <- " << m[2].as_string() << std::endl;
+            const std::string reply = "echo from " + id + ": " + std::string{m[2].as_string()};
+            const auto frames = std::array{m[0].data(), m[1].data(), bytes_of(reply)};
+            co_await rep.async_send_multipart(frames);   // [req_id, empty, reply]
+        }
+    }
+    catch (const std::exception& e) {
+        std::cerr << "error: " << e.what() << std::endl;
     }
 }
 
 exec::task<void> run_req(
-    asio::any_io_executor exec, zmqpp::context& zctx, std::string broker_ep) {
-    zmqpp::req_socket req{zctx, exec};
-    req.connect(broker_ep);
-    std::cout << "REQ connected to " << broker_ep
-              << " — type \"<target-id> <message>\" (Ctrl-D to quit)" << std::endl;
+    asio::io_context& io, zmqpp::context& zctx, std::string broker_ep) {
+    try {
+        zmqpp::req_socket req{zctx, io.get_executor()};
+        req.connect(broker_ep);
+        std::cout << "REQ connected to " << broker_ep
+                  << " - type \"<target-id> <message>\" (Ctrl-D to quit)" << std::endl;
 
-    asio::posix::stream_descriptor stdin_fd{exec, ::dup(STDIN_FILENO)};
-    asio::streambuf buf;
-    while (true) {
-        std::cout << "REQ> " << std::flush;
-        co_await asio::async_read_until(stdin_fd, buf, '\n', exec::asio::use_sender);
-        std::istream is{&buf};
-        std::string line;
-        std::getline(is, line);
-        const auto sep = line.find(' ');
-        if (line.empty()) {
-            continue;
-        }
-        if (sep == std::string::npos) {
-            std::cout << "  (format: <target-id> <message>)" << std::endl;
-            continue;
-        }
-        const std::string target = line.substr(0, sep);
-        const std::string body = line.substr(sep + 1);
+        line_reader input{io};
+        while (true) {
+            std::cout << "REQ> " << std::flush;
+            std::optional<std::string> line = co_await input.read_line();
+            if (!line) {
+                break;
+            }
+            const auto sep = line->find(' ');
+            if (line->empty()) {
+                continue;
+            }
+            if (sep == std::string::npos) {
+                std::cout << "  (format: <target-id> <message>)" << std::endl;
+                continue;
+            }
+            const std::string target = line->substr(0, sep);
+            const std::string body = line->substr(sep + 1);
 
-        const auto frames = std::array{bytes_of(target), bytes_of(body)};
-        zmqpp::multipart reply = co_await req.async_call_multipart(frames);
-        if (!reply.empty()) {
-            std::cout << "REQ <- " << reply[0].as_string() << std::endl;
+            const auto frames = std::array{bytes_of(target), bytes_of(body)};
+            zmqpp::multipart reply = co_await req.async_call_multipart(frames);
+            if (!reply.empty()) {
+                std::cout << "REQ <- " << reply[0].as_string() << std::endl;
+            }
         }
+    }
+    catch (const std::exception& e) {
+        std::cerr << "error: " << e.what() << std::endl;
     }
 }
 
@@ -196,7 +207,6 @@ int main(int argc, char** argv) {
 
     auto stop = [&]() {
         signals.cancel();
-        zctx.shutdown();
         scope.request_stop();
     };
     signals.async_wait([&](const std::error_code& ec, int signo) {
@@ -212,7 +222,7 @@ int main(int argc, char** argv) {
         const auto be = broker_cmd.get<std::string>("--backend");
         asio::post(io, [&, fe, be] {
             scope.spawn(run_broker(exec, zctx, fe, be)
-                | stdexec::upon_error([&](auto&&) noexcept { stop(); }));
+                | stdexec::then([&]() noexcept { stop(); }));
         });
     }
     else if (app.is_subcommand_used(rep_cmd)) {
@@ -220,14 +230,14 @@ int main(int argc, char** argv) {
         const auto id = rep_cmd.get<std::string>("id");
         asio::post(io, [&, ep, id] {
             scope.spawn(run_rep(exec, zctx, ep, id)
-                | stdexec::upon_error([&](auto&&) noexcept { stop(); }));
+                | stdexec::then([&]() noexcept { stop(); }));
         });
     }
     else if (app.is_subcommand_used(req_cmd)) {
         const auto ep = req_cmd.get<std::string>("--broker");
         asio::post(io, [&, ep] {
-            scope.spawn(run_req(exec, zctx, ep)
-                | stdexec::upon_error([&](auto&&) noexcept { stop(); }));
+            scope.spawn(run_req(io, zctx, ep)
+                | stdexec::then([&]() noexcept { stop(); }));
         });
     }
     else {
@@ -237,5 +247,6 @@ int main(int argc, char** argv) {
 
     io.run();
     stdexec::sync_wait(scope.on_empty());
+    zctx.shutdown();
     return 0;
 }

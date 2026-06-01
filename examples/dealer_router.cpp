@@ -11,26 +11,23 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstddef>
+#include <exception>
 #include <iostream>
-#include <istream>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <unistd.h>
 #include <argparse/argparse.hpp>
 #include <asio/any_io_executor.hpp>
 #include <asio/error.hpp>
 #include <asio/io_context.hpp>
 #include <asio/post.hpp>
-#include <asio/posix/stream_descriptor.hpp>
-#include <asio/read_until.hpp>
 #include <asio/signal_set.hpp>
-#include <asio/streambuf.hpp>
-#include <exec/asio/use_sender.hpp>
 #include <exec/async_scope.hpp>
 #include <exec/task.hpp>
 #include <stdexec/execution.hpp>
+#include "line_reader.hpp"
 #include "zmqpp/context.hpp"
 #include "zmqpp/dealer_socket.hpp"
 #include "zmqpp/message.hpp"
@@ -58,43 +55,52 @@ std::string short_id(std::span<const std::uint8_t> id) {
     return s;
 }
 
-exec::task<void> run_dealer(asio::any_io_executor exec, zmqpp::context& zctx, std::string endpoint) {
-    zmqpp::dealer_socket dealer{zctx, exec};
-    dealer.connect(endpoint);
-    std::cout << "DEALER connected to " << endpoint << " (Ctrl-D to quit)" << std::endl;
+exec::task<void> run_dealer(asio::io_context& io, zmqpp::context& zctx, std::string endpoint) {
+    try {
+        zmqpp::dealer_socket dealer{zctx, io.get_executor()};
+        dealer.connect(endpoint);
+        std::cout << "DEALER connected to " << endpoint << " (Ctrl-D to quit)" << std::endl;
 
-    asio::posix::stream_descriptor stdin_fd{exec, ::dup(STDIN_FILENO)};
-    asio::streambuf buf;
-    while (true) {
-        std::cout << "DEALER -> " << std::flush;
-        co_await asio::async_read_until(stdin_fd, buf, '\n', exec::asio::use_sender);
-        std::istream is{&buf};
-        std::string line;
-        std::getline(is, line);
-        if (line.empty()) {
-            continue;
+        line_reader input{io};
+        while (true) {
+            std::cout << "DEALER -> " << std::flush;
+            std::optional<std::string> line = co_await input.read_line();
+            if (!line) {
+                break;
+            }
+            if (line->empty()) {
+                continue;
+            }
+            co_await dealer.async_send(bytes_of(*line));
+            zmqpp::message reply = co_await dealer.async_recv();
+            std::cout << "DEALER <- " << reply.as_string() << std::endl;
         }
-        co_await dealer.async_send(bytes_of(line));
-        zmqpp::message reply = co_await dealer.async_recv();
-        std::cout << "DEALER <- " << reply.as_string() << std::endl;
+    }
+    catch (const std::exception& e) {
+        std::cerr << "error: " << e.what() << std::endl;
     }
 }
 
 exec::task<void> run_router(asio::any_io_executor exec, zmqpp::context& zctx, std::string endpoint) {
-    zmqpp::router_socket router{zctx, exec};
-    router.bind(endpoint);
-    std::cout << "ROUTER bound to " << endpoint << " (Ctrl-C to quit)" << std::endl;
-    while (true) {
-        zmqpp::multipart incoming = co_await router.async_recv();
-        const auto id = short_id(incoming[0].data());
-        std::cout << "ROUTER <- " << id << " " << incoming[1].as_string() << std::endl;
-        const std::string reply = "echo: " + std::string{incoming[1].as_string()};
-        const std::array reply_frames{
-            incoming[0].data(),
-            bytes_of(reply),
-        };
-        co_await router.async_send(reply_frames);
-        std::cout << "ROUTER -> " << id << " " << reply << std::endl;
+    try {
+        zmqpp::router_socket router{zctx, exec};
+        router.bind(endpoint);
+        std::cout << "ROUTER bound to " << endpoint << " (Ctrl-C to quit)" << std::endl;
+        while (true) {
+            zmqpp::multipart incoming = co_await router.async_recv();
+            const auto id = short_id(incoming[0].data());
+            std::cout << "ROUTER <- " << id << " " << incoming[1].as_string() << std::endl;
+            const std::string reply = "echo: " + std::string{incoming[1].as_string()};
+            const std::array reply_frames{
+                incoming[0].data(),
+                bytes_of(reply),
+            };
+            co_await router.async_send(reply_frames);
+            std::cout << "ROUTER -> " << id << " " << reply << std::endl;
+        }
+    }
+    catch (const std::exception& e) {
+        std::cerr << "error: " << e.what() << std::endl;
     }
 }
 
@@ -130,7 +136,6 @@ int main(int argc, char** argv) {
 
     auto stop = [&]() {
         signals.cancel();
-        zctx.shutdown();
         scope.request_stop();
     };
 
@@ -145,15 +150,15 @@ int main(int argc, char** argv) {
     if (app.is_subcommand_used(dealer_cmd)) {
         const auto endpoint = dealer_cmd.get<std::string>("endpoint");
         asio::post(io, [&, endpoint] {
-            scope.spawn(run_dealer(exec, zctx, endpoint)
-                | stdexec::upon_error([&](auto&&) noexcept { stop(); }));
+            scope.spawn(run_dealer(io, zctx, endpoint)
+                | stdexec::then([&]() noexcept { stop(); }));
         });
     }
     else if (app.is_subcommand_used(router_cmd)) {
         const auto endpoint = router_cmd.get<std::string>("endpoint");
         asio::post(io, [&, endpoint] {
             scope.spawn(run_router(exec, zctx, endpoint)
-                | stdexec::upon_error([&](auto&&) noexcept { stop(); }));
+                | stdexec::then([&]() noexcept { stop(); }));
         });
     }
     else {
@@ -163,5 +168,6 @@ int main(int argc, char** argv) {
 
     io.run();
     stdexec::sync_wait(scope.on_empty());
+    zctx.shutdown();
     return 0;
 }
