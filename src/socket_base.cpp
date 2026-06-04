@@ -79,8 +79,12 @@ socket_base::~socket_base() {
     // ZMQ_FD is owned by libzmq, not us; release before stream_descriptor
     // destruction so it does not close() the descriptor underneath libzmq.
     if (m_fd.is_open()) {
+#if defined(_WIN32)
         asio::error_code ec;
         m_fd.release(ec);
+#else
+        m_fd.release();
+#endif
     }
     if (m_socket) {
         ::zmq_close(m_socket);
