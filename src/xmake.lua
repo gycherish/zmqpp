@@ -7,6 +7,3 @@ target("zmqpp")
     set_kind("static")
     add_files("*.cpp")
     add_packages("zeromq", "asio", "stdexec", {public = true})
-    if is_plat("mingw") then
-        add_ldflags("-static", {force = true})
-    end
